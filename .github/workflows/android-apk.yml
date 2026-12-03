@@ -43,8 +43,10 @@ jobs:
           ZIP_FILE="$(find . -maxdepth 3 -type f -iname '*.zip' -not -path './.git/*' -print -quit)"
           if [ -z "$ZIP_FILE" ]; then
             echo "ERROR: No project ZIP found in the repository."
+            echo "Upload the AudiBoost Android project ZIP to the repository root, then rerun."
             exit 1
           fi
+          echo "Using project archive: $ZIP_FILE"
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
 
@@ -58,13 +60,14 @@ jobs:
           else
             BUILD_FILE="$(find extracted -type f \( -name build.gradle -o -name build.gradle.kts \) -print -quit)"
             if [ -z "$BUILD_FILE" ]; then
-              echo "ERROR: No Gradle project found in ZIP."
+              echo "ERROR: ZIP extracted, but no settings.gradle or build.gradle was found."
               find extracted -maxdepth 5 -type f -print
               exit 1
             fi
             PROJECT_DIR="$(dirname "$BUILD_FILE")"
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Android project root: $PROJECT_DIR"
 
       - name: Build debug APK
         shell: bash
@@ -80,10 +83,12 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/apk-output"
           APK_FILE="$(find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
           if [ -z "$APK_FILE" ]; then
-            echo "ERROR: No APK was generated."
+            echo "ERROR: Gradle completed but no debug APK was found."
+            find "$PROJECT_DIR" -type f -path '*/build/outputs/*' -print
             exit 1
           fi
           cp "$APK_FILE" "$GITHUB_WORKSPACE/apk-output/AudiBoost-debug.apk"
+          ls -lh "$GITHUB_WORKSPACE/apk-output/AudiBoost-debug.apk"
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
