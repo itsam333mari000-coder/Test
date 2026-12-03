@@ -15,8 +15,7 @@ jobs:
       - name: Extract Android project
         run: |
           mkdir project
-          unzip -o AudiBoost_corrected_project.zip -d project
-          cp -a project/. .
+          unzip -o AudiBoost_Carista_diagnostics_v04.zip -d project
 
       - uses: actions/setup-java@v4
         with:
