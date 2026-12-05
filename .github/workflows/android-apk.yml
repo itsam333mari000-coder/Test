@@ -3,8 +3,7 @@ name: Build AudiBoost APK
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
   contents: read
@@ -31,9 +30,6 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      # GitHub's Ubuntu runner already has Android command-line tools installed.
-      # Do not use android-actions/setup-android: it fails trying to install
-      # the obsolete "tools" SDK package.
       - name: Install Android SDK components
         shell: bash
         run: |
@@ -43,26 +39,23 @@ jobs:
             SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           fi
           if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "ERROR: Android sdkmanager was not found on this GitHub runner."
-            ls -la "$ANDROID_HOME" || true
+            echo "ERROR: Android sdkmanager was not found."
             exit 1
           fi
-          echo "Using sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-      - name: Extract Android project ZIP
+      - name: Extract AudiBoost v0.5 source
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="$(find . -maxdepth 3 -type f -iname '*.zip' -not -path './.git/*' -print -quit)"
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No project ZIP found in the repository."
+          ZIP_FILE="AudiBoost_source_patch_v05-2.zip"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: $ZIP_FILE is missing. Upload the v0.5 source ZIP to the repository root."
             exit 1
           fi
-          echo "Using project archive: $ZIP_FILE"
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
 
@@ -76,8 +69,7 @@ jobs:
           else
             BUILD_FILE="$(find extracted -type f \( -name build.gradle -o -name build.gradle.kts \) -print -quit)"
             if [ -z "$BUILD_FILE" ]; then
-              echo "ERROR: ZIP extracted, but no settings.gradle or build.gradle was found."
-              find extracted -maxdepth 5 -type f -print
+              echo "ERROR: No Gradle project found in source ZIP."
               exit 1
             fi
             PROJECT_DIR="$(dirname "$BUILD_FILE")"
@@ -99,8 +91,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/apk-output"
           APK_FILE="$(find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
           if [ -z "$APK_FILE" ]; then
-            echo "ERROR: Gradle completed but no debug APK was found."
-            find "$PROJECT_DIR" -type f -path '*/build/outputs/*' -print
+            echo "ERROR: No debug APK was produced."
             exit 1
           fi
           cp "$APK_FILE" "$GITHUB_WORKSPACE/apk-output/AudiBoost-debug.apk"
