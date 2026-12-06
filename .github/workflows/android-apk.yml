@@ -1,16 +1,20 @@
+
 name: Build AudiBoost APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: Build AudiBoost v0.7
     runs-on: ubuntu-latest
+
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -25,7 +29,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -34,73 +38,114 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
           if [ ! -x "$SDKMANAGER" ]; then
             SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           fi
+
           if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
             echo "ERROR: Android sdkmanager was not found."
             exit 1
           fi
+
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-      - name: Extract AudiBoost v0.5 source
+      - name: Extract AudiBoost v0.7 source
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="AudiBoost_source_patch_v05-2.zip"
+
+          ZIP_FILE="AudiBoost_v07_source_patch.zip"
+
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: $ZIP_FILE is missing. Upload the v0.5 source ZIP to the repository root."
+            echo "ERROR: $ZIP_FILE was not found in the repository root."
             exit 1
           fi
+
+          echo "Using source archive: $ZIP_FILE"
+          sha256sum "$ZIP_FILE"
+
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
 
-      - name: Find Android Gradle project
-        shell: bash
-        run: |
-          set -euo pipefail
-          SETTINGS_FILE="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-          if [ -n "$SETTINGS_FILE" ]; then
-            PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-          else
-            BUILD_FILE="$(find extracted -type f \( -name build.gradle -o -name build.gradle.kts \) -print -quit)"
-            if [ -z "$BUILD_FILE" ]; then
-              echo "ERROR: No Gradle project found in source ZIP."
-              exit 1
-            fi
-            PROJECT_DIR="$(dirname "$BUILD_FILE")"
-          fi
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Android project root: $PROJECT_DIR"
+          SETTINGS_FILE="$(find extracted -type f \( \
+            -name settings.gradle -o \
+            -name settings.gradle.kts \
+          \) -print -quit)"
 
-      - name: Build debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$PROJECT_DIR"
-          gradle --no-daemon assembleDebug
-
-      - name: Collect APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/apk-output"
-          APK_FILE="$(find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
-          if [ -z "$APK_FILE" ]; then
-            echo "ERROR: No debug APK was produced."
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: No Gradle settings file found in the v0.7 archive."
             exit 1
           fi
-          cp "$APK_FILE" "$GITHUB_WORKSPACE/apk-output/AudiBoost-debug.apk"
-          ls -lh "$GITHUB_WORKSPACE/apk-output/AudiBoost-debug.apk"
 
-      - name: Upload installable APK
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle" ] && \
+             [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "ERROR: Android app Gradle build file is missing."
+            exit 1
+          fi
+
+          if [ ! -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml" ]; then
+            echo "ERROR: AndroidManifest.xml is missing."
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Verified Android project: $PROJECT_DIR"
+
+      - name: Build AudiBoost debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd "$PROJECT_DIR"
+
+          gradle --no-daemon clean assembleDebug
+
+      - name: Verify and collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK_FILE="$(find "$PROJECT_DIR" -type f \
+            -path '*/build/outputs/apk/debug/*.apk' \
+            -print -quit)"
+
+          if [ -z "$APK_FILE" ]; then
+            echo "ERROR: Build completed but no debug APK was found."
+            exit 1
+          fi
+
+          mkdir -p "$GITHUB_WORKSPACE/apk-output"
+
+          cp "$APK_FILE" \
+            "$GITHUB_WORKSPACE/apk-output/AudiBoost-v0.7-debug.apk"
+
+          if [ ! -s "$GITHUB_WORKSPACE/apk-output/AudiBoost-v0.7-debug.apk" ]; then
+            echo "ERROR: APK file is empty."
+            exit 1
+          fi
+
+          echo "APK successfully created:"
+          ls -lh "$GITHUB_WORKSPACE/apk-output/AudiBoost-v0.7-debug.apk"
+
+          sha256sum "$GITHUB_WORKSPACE/apk-output/AudiBoost-v0.7-debug.apk"
+
+      - name: Upload installable AudiBoost APK
         uses: actions/upload-artifact@v4
         with:
-          name: AudiBoost-debug-apk
-          path: apk-output/AudiBoost-debug.apk
+          name: AudiBoost-v0.7-debug-apk
+          path: apk-output/AudiBoost-v0.7-debug.apk
           if-no-files-found: error
           retention-days: 14
